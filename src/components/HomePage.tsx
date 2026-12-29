@@ -14,6 +14,7 @@ import { CATEGORY_COVER_IMAGES, CATEGORY_ORDER } from '../data/catalogue';
 import { HERO_SHOWCASE_VIDEOS } from '../data/storefrontConfig';
 import { submitReview } from '../services/storeService';
 import { HeroSlider } from './HeroSlider';
+import { NewYearSpecialBanner } from './NewYearSpecialBanner';
 import { ProductCard } from './ProductCard';
 import { SearchBar } from './SearchBar';
 import { ShowcaseVideo } from './ShowcaseVideo';
@@ -166,6 +167,9 @@ export const HomePage: React.FC<HomePageProps> = ({ searchInputRef }) => {
 
       {/* Premium Luxury Framed Hero Showcase */}
       <HeroSlider />
+
+      {/* Dedicated New Year Special Offer Banner Section */}
+      <NewYearSpecialBanner />
 
       {/* 3 Refined Boutique Service Information Strips — Exact Privilege Offer Blush Background */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-4">
