@@ -12,6 +12,13 @@ import { createServer as createViteServer } from 'vite';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 import { INITIAL_PRODUCTS } from './src/data/catalogue.ts';
 import { DEFAULT_STOREFRONT_CONFIG } from './src/data/storefrontConfig.ts';
+import {
+  calculateOrderOfferTotals,
+  getNewYearOfferPricing,
+  isNewYearOfferActive,
+  NEW_YEAR_OFFER_CONFIG,
+  roundMoney,
+} from './src/utils/newYearOffer.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -140,6 +147,10 @@ interface VerifiedOrderItem {
   category: string;
   imageUrl: string;
   sellingPrice: number;
+  originalPrice: number;
+  discountPercent: number;
+  discountAmount: number;
+  discountedPrice: number;
   quantity: 1;
 }
 
@@ -160,6 +171,10 @@ function validateAndComputeOrderTotals(params: {
       subtotal: number;
       discountCode?: string;
       discountAmount: number;
+      discountPercent: number;
+      isNewYearOffer: boolean;
+      offerNote?: string;
+      serverTime: string;
       shippingCharge: number;
       codCharge: number;
       totalAmount: number;
@@ -237,29 +252,62 @@ function validateAndComputeOrderTotals(params: {
       };
     }
 
+    const itemPricing = getNewYearOfferPricing(authoritativeProduct.sellingPrice);
+
     verifiedItems.push({
       productId: authoritativeProduct.id,
       code: authoritativeProduct.code,
       name: authoritativeProduct.name,
       category: authoritativeProduct.category,
       imageUrl: authoritativeProduct.imageUrl,
-      sellingPrice: authoritativeProduct.sellingPrice,
+      // sellingPrice stays the original saved price for subtotal & historical compatibility
+      sellingPrice: itemPricing.originalPrice,
+      originalPrice: itemPricing.originalPrice,
+      discountPercent: itemPricing.discountPercent,
+      discountAmount: itemPricing.discountAmount,
+      discountedPrice: itemPricing.finalPrice,
       quantity: 1,
     });
   }
 
-  const subtotal = verifiedItems.reduce((sum, item) => sum + item.sellingPrice, 0);
+  const serverNowMs = Date.now();
+  const offerActive = isNewYearOfferActive(serverNowMs);
+  const offerTotals = calculateOrderOfferTotals(verifiedItems, serverNowMs);
+  const subtotal = offerTotals.originalSubtotal;
 
   let appliedCode: string | undefined;
   let discountAmount = 0;
-  if (typeof discountCode === 'string' && discountCode.trim()) {
+  let discountPercent = 0;
+  let appliedNewYearOffer = false;
+  let offerNote: string | undefined;
+
+  if (offerActive && offerTotals.discountAmount > 0) {
+    // Authoritative automatic flat 15% New Year Offer (NEWYEAR15) — never stacked or double-discounted
+    appliedCode = NEW_YEAR_OFFER_CONFIG.couponCode;
+    discountAmount = offerTotals.discountAmount;
+    discountPercent = NEW_YEAR_OFFER_CONFIG.discountPercent;
+    appliedNewYearOffer = true;
+
+    if (typeof discountCode === 'string' && discountCode.trim()) {
+      const normalized = discountCode.trim().toUpperCase();
+      if (normalized !== NEW_YEAR_OFFER_CONFIG.couponCode) {
+        offerNote =
+          'NEWYEAR15 (15% OFF) is already automatically applied and cannot be combined with other coupon codes.';
+      }
+    }
+  } else if (typeof discountCode === 'string' && discountCode.trim()) {
     const normalized = discountCode.trim().toUpperCase();
-    const matched = DEFAULT_STOREFRONT_CONFIG.discountCodes.find(
-      (c) => c.active && c.code.trim().toUpperCase() === normalized
-    );
-    if (matched) {
-      appliedCode = matched.code;
-      discountAmount = Math.round((subtotal * matched.discountPercent) / 100);
+    if (normalized === NEW_YEAR_OFFER_CONFIG.couponCode) {
+      offerNote = 'The NEWYEAR15 New Year offer has expired. Original prices apply.';
+    } else {
+      const matched = DEFAULT_STOREFRONT_CONFIG.discountCodes.find(
+        (c) => c.active && c.code.trim().toUpperCase() === normalized
+      );
+      if (matched) {
+        appliedCode = matched.code;
+        discountPercent = matched.discountPercent;
+        discountAmount = roundMoney((subtotal * matched.discountPercent) / 100);
+      }
     }
   }
 
@@ -267,7 +315,7 @@ function validateAndComputeOrderTotals(params: {
   const codCharge = 0;
   const totalAmount = Math.max(
     shippingCharge,
-    subtotal - discountAmount + shippingCharge
+    roundMoney(subtotal - discountAmount + shippingCharge)
   );
   const payableNow = totalAmount;
   const codAdvancePaid = 0;
@@ -280,6 +328,10 @@ function validateAndComputeOrderTotals(params: {
     subtotal,
     discountCode: appliedCode,
     discountAmount,
+    discountPercent,
+    isNewYearOffer: appliedNewYearOffer,
+    offerNote,
+    serverTime: new Date(serverNowMs).toISOString(),
     shippingCharge,
     codCharge,
     totalAmount,
@@ -493,6 +545,21 @@ async function startServer() {
     });
   });
 
+  // Authoritative server-side offer campaign status & server clock sync
+  app.get('/api/offer-status', (_req, res) => {
+    const serverNowMs = Date.now();
+    const active = isNewYearOfferActive(serverNowMs);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      serverTime: new Date(serverNowMs).toISOString(),
+      active,
+      couponCode: active ? NEW_YEAR_OFFER_CONFIG.couponCode : null,
+      discountPercent: active ? NEW_YEAR_OFFER_CONFIG.discountPercent : 0,
+      startAt: NEW_YEAR_OFFER_CONFIG.startAt,
+      endAt: NEW_YEAR_OFFER_CONFIG.endAt,
+    });
+  });
+
   // Authoritative server-side checkout quote & max-quantity-1 validator (Prepaid Only)
   app.post('/api/payments/quote', (req: Request, res: Response) => {
     const result = validateAndComputeOrderTotals({
@@ -504,12 +571,17 @@ async function startServer() {
       res.status(result.status).json({ error: result.error });
       return;
     }
+    res.set('Cache-Control', 'no-store');
     res.json({
       prepaidOnly: true,
+      serverTime: result.serverTime,
       items: result.items,
       subtotal: result.subtotal,
       discountCode: result.discountCode || null,
       discountAmount: result.discountAmount,
+      discountPercent: result.discountPercent,
+      isNewYearOffer: result.isNewYearOffer,
+      offerNote: result.offerNote || null,
       shippingCharge: result.shippingCharge,
       codCharge: result.codCharge,
       totalAmount: result.totalAmount,

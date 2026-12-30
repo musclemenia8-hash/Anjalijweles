@@ -13,6 +13,8 @@ import { useStore } from '../context/StoreContext';
 import { CATEGORY_COVER_IMAGES, CATEGORY_ORDER } from '../data/catalogue';
 import { HERO_SHOWCASE_VIDEOS } from '../data/storefrontConfig';
 import { submitReview } from '../services/storeService';
+import { NEW_YEAR_OFFER_CONFIG } from '../utils/newYearOffer';
+import { useNewYearOfferActive } from '../utils/useNewYearOffer';
 import { HeroSlider } from './HeroSlider';
 import { NewYearSpecialBanner } from './NewYearSpecialBanner';
 import { ProductCard } from './ProductCard';
@@ -38,6 +40,7 @@ export const HomePage: React.FC<HomePageProps> = ({ searchInputRef }) => {
   // Shop by Category: display 4 categories initially in a 2 × 2 grid, +4 on Load More
   const [visibleCategoryCount, setVisibleCategoryCount] = useState(4);
   const [copiedCode, setCopiedCode] = useState(false);
+  const offerActive = useNewYearOfferActive();
 
   // Authentic Customer Review Submission Form
   const [reviewFormOpen, setReviewFormOpen] = useState(false);
@@ -226,26 +229,42 @@ export const HomePage: React.FC<HomePageProps> = ({ searchInputRef }) => {
         <div className="rounded-2xl bg-blush-peach-banner border border-[#B08B4F]/45 px-5 py-4 sm:px-7 sm:py-5 text-[#1E120B] flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-5">
           <div className="max-w-2xl space-y-1">
             <p className="text-[11px] font-bold tracking-[0.24em] uppercase text-[#763140]">
-              {config.promoBanner1.eyebrow}
+              {offerActive
+                ? 'NEW YEAR SPECIAL · LIMITED PERIOD OFFER – 7 DAYS ONLY'
+                : config.promoBanner1.eyebrow}
             </p>
             <h2 className="font-serif text-[34px] sm:text-[44px] font-bold leading-[1.12] text-[#1E120B] [text-wrap:balance]">
-              {config.promoBanner1.headline}
+              {offerActive
+                ? 'Celebrate the New Year with Flat 15% Off.'
+                : config.promoBanner1.headline}
             </h2>
             <p className="text-xs sm:text-sm font-medium text-[#3D251C] leading-snug">
-              {config.promoBanner1.supportingText}
+              {offerActive
+                ? `Flat 15% OFF is automatically applied across all collections at cart and checkout using code ${NEW_YEAR_OFFER_CONFIG.couponCode}. Valid through January 6, 2027.`
+                : config.promoBanner1.supportingText}
             </p>
           </div>
 
           <div className="flex flex-row flex-wrap items-center gap-2.5 shrink-0">
-            {config.promoBanner1.code && (
+            {(offerActive || config.promoBanner1.code) && (
               <button
                 type="button"
-                onClick={() => void handleCopyCode(config.promoBanner1.code!)}
+                onClick={() =>
+                  void handleCopyCode(
+                    offerActive
+                      ? NEW_YEAR_OFFER_CONFIG.couponCode
+                      : config.promoBanner1.code!
+                  )
+                }
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[6px] bg-white/85 border border-[#8F3F50]/55 text-xs font-bold tracking-[0.18em] uppercase text-[#1E120B] hover:bg-white cursor-pointer"
               >
-                <span>{config.promoBanner1.code}</span>
+                <span>
+                  {offerActive
+                    ? NEW_YEAR_OFFER_CONFIG.couponCode
+                    : config.promoBanner1.code}
+                </span>
                 {copiedCode ? (
-                  <Check className="w-4 h-4 text-[#8F3F50]" />
+                  <Check className="w-4 h-4 text-[#2D6A4F]" />
                 ) : (
                   <Copy className="w-4 h-4 text-[#8F3F50]" />
                 )}

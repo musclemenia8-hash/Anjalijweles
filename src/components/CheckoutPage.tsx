@@ -15,6 +15,15 @@ import {
   formatINR,
 } from '../data/storefrontConfig';
 import { createOrder } from '../services/storeService';
+import {
+  calculateOrderOfferTotals,
+  getDiscountLineLabel,
+  getNewYearOfferPricing,
+  NEW_YEAR_OFFER_CONFIG,
+  roundMoney,
+  syncServerClock,
+} from '../utils/newYearOffer';
+import { useNewYearOfferActive } from '../utils/useNewYearOffer';
 import type { CartItem, Order, PaymentMethod } from '../types';
 
 interface CheckoutPageProps {
@@ -23,10 +32,14 @@ interface CheckoutPageProps {
 
 interface VerifiedQuoteResponse {
   prepaidOnly: boolean;
+  serverTime?: string;
   items: CartItem[];
   subtotal: number;
   discountCode: string | null;
   discountAmount: number;
+  discountPercent?: number;
+  isNewYearOffer?: boolean;
+  offerNote?: string | null;
   shippingCharge: number;
   codCharge: number;
   totalAmount: number;
@@ -109,21 +122,47 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ buyNowItem }) => {
   const initiatedSignatureRef = useRef<string | null>(null);
   const initiatedOrderRef = useRef<Order | null>(null);
 
-  const subtotal = useMemo(
-    () => items.reduce((sum, item) => sum + item.sellingPrice, 0),
-    [items]
+  const offerActive = useNewYearOfferActive();
+  const offerTotals = useMemo(
+    () => calculateOrderOfferTotals(items),
+    [items, offerActive]
   );
 
+  const subtotal = offerTotals.originalSubtotal;
   const shippingCharge = items.length > 0 ? FIXED_SHIPPING_CHARGE : 0;
-  const discountAmount = Math.round((subtotal * appliedPercent) / 100);
+  const effectiveCode = offerActive && offerTotals.discountAmount > 0
+    ? NEW_YEAR_OFFER_CONFIG.couponCode
+    : appliedCode;
+  const discountAmount =
+    offerActive && offerTotals.discountAmount > 0
+      ? offerTotals.discountAmount
+      : roundMoney((subtotal * appliedPercent) / 100);
   const totalOrderValue = Math.max(
     shippingCharge,
-    subtotal - discountAmount + shippingCharge
+    roundMoney(subtotal - discountAmount + shippingCharge)
   );
 
   const handleApplyDiscount = () => {
     const cleaned = discountInput.trim().toUpperCase();
     if (!cleaned) return;
+    if (offerActive && offerTotals.discountAmount > 0) {
+      if (cleaned === NEW_YEAR_OFFER_CONFIG.couponCode) {
+        setDiscountMsg(
+          `Code "${NEW_YEAR_OFFER_CONFIG.couponCode}" is already automatically applied (15% OFF).`
+        );
+      } else {
+        setDiscountMsg(
+          `New Year Offer "${NEW_YEAR_OFFER_CONFIG.couponCode}" (15% OFF) is already applied and cannot be combined with other codes.`
+        );
+      }
+      return;
+    }
+    if (cleaned === NEW_YEAR_OFFER_CONFIG.couponCode) {
+      setAppliedCode(null);
+      setAppliedPercent(0);
+      setDiscountMsg('The NEWYEAR15 New Year offer has expired.');
+      return;
+    }
     const match = config.discountCodes.find(
       (c) => c.active && c.code.trim().toUpperCase() === cleaned
     );
@@ -201,7 +240,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ buyNowItem }) => {
             quantity: 1,
           })),
           paymentMethod,
-          discountCode: appliedCode || undefined,
+          discountCode: effectiveCode || undefined,
         }),
       });
 
@@ -213,6 +252,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ buyNowItem }) => {
           quoteData.error || 'Could not verify your order details. Please try again.'
         );
         return;
+      }
+      if (quoteData.serverTime) {
+        syncServerClock(quoteData.serverTime);
       }
 
       // 2. Build payload signature to prevent duplicate order creation on repeated clicks
@@ -581,45 +623,90 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ buyNowItem }) => {
 
           {/* Line Items */}
           <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
-            {items.map((item) => (
-              <div
-                key={item.productId}
-                className="flex items-center gap-3 text-sm"
-              >
-                <img
-                  src={toOptimizedImageUrl(item.imageUrl)}
-                  alt={item.name}
-                  loading="lazy"
-                  decoding="async"
-                  className="w-12 h-14 rounded object-cover bg-[#F0E1D4] shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="font-serif text-base font-semibold text-[#34291F] truncate">
-                    {item.name}
-                  </p>
-                  <p className="text-xs text-[#75685A] tabular-nums">
-                    Qty: 1 (Max 1 piece) · {formatINR(item.sellingPrice)}
-                  </p>
+            {items.map((item) => {
+              const pricing = getNewYearOfferPricing(item.sellingPrice);
+              return (
+                <div
+                  key={item.productId}
+                  className="flex items-center gap-3 text-sm"
+                >
+                  <img
+                    src={toOptimizedImageUrl(item.imageUrl)}
+                    alt={item.name}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-12 h-14 rounded object-cover bg-[#F0E1D4] shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-serif text-base font-semibold text-[#34291F] truncate">
+                      {item.name}
+                    </p>
+                    <p className="text-xs text-[#75685A] tabular-nums">
+                      Qty: 1 (Max 1 piece)
+                      {offerActive && pricing.isOfferActive ? (
+                        <>
+                          {' · '}
+                          <span className="line-through">
+                            {formatINR(pricing.originalPrice)}
+                          </span>{' '}
+                          <span className="text-[#2D6A4F] font-semibold">
+                            {NEW_YEAR_OFFER_CONFIG.badgeLabel}
+                          </span>
+                        </>
+                      ) : (
+                        <> · {formatINR(item.sellingPrice)}</>
+                      )}
+                    </p>
+                  </div>
+                  <div className="text-right tabular-nums shrink-0">
+                    {offerActive && pricing.isOfferActive ? (
+                      <>
+                        <p className="font-bold text-[#1E120B]">
+                          {formatINR(pricing.finalPrice)}
+                        </p>
+                        <p className="text-[11px] text-[#75685A] line-through">
+                          {formatINR(pricing.originalPrice)}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="font-semibold text-[#34291F]">
+                        {formatINR(item.sellingPrice)}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <p className="font-semibold text-[#34291F] tabular-nums">
-                  {formatINR(item.sellingPrice)}
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Discount Code Box */}
           <div className="pt-3 border-t border-[#B89A62]/30 space-y-2">
             <label className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#75685A] flex items-center gap-1.5">
               <Tag className="w-3.5 h-3.5 text-[#34291F]" />
-              <span>Boutique Privilege Code</span>
+              <span>
+                {offerActive
+                  ? 'New Year Offer Coupon (Auto-Applied)'
+                  : 'Boutique Privilege Code'}
+              </span>
             </label>
+            {offerActive && offerTotals.discountAmount > 0 && (
+              <div className="px-3 py-2 rounded-md bg-[#2D6A4F]/10 border border-[#2D6A4F]/35 flex items-center justify-between text-xs text-[#1E3A2F]">
+                <span className="font-bold tracking-[0.1em] uppercase">
+                  {NEW_YEAR_OFFER_CONFIG.couponCode}
+                </span>
+                <span className="font-semibold text-[#2D6A4F]">
+                  Auto-applied · Flat 15% OFF
+                </span>
+              </div>
+            )}
             <div className="flex gap-2">
               <input
                 type="text"
                 value={discountInput}
                 onChange={(e) => setDiscountInput(e.target.value)}
-                placeholder="Enter AJ ROYAL"
+                placeholder={
+                  offerActive ? 'NEWYEAR15 already applied' : 'Enter AJ ROYAL'
+                }
                 className="flex-1 px-3 py-2 rounded-md bg-[#F3E9D9] border border-[#B89A62]/45 text-xs uppercase tracking-[0.12em] text-[#34291F] focus:outline-none focus:border-[#34291F]"
               />
               <button
@@ -633,7 +720,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ buyNowItem }) => {
             {discountMsg && (
               <p
                 className={`text-xs ${
-                  appliedCode ? 'text-[#2D6A4F] font-medium' : 'text-[#8B1E24]'
+                  effectiveCode ? 'text-[#2D6A4F] font-medium' : 'text-[#8B1E24]'
                 }`}
               >
                 {discountMsg}
@@ -644,16 +731,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ buyNowItem }) => {
           {/* Complete Itemized Totals */}
           <div className="space-y-2 text-sm border-y border-[#B89A62]/30 py-4">
             <div className="flex justify-between text-[#34291F]/85">
-              <span>Product Subtotal</span>
+              <span>{offerActive ? 'Original Subtotal' : 'Product Subtotal'}</span>
               <span className="tabular-nums font-medium">
                 {formatINR(subtotal)}
               </span>
             </div>
             {discountAmount > 0 && (
-              <div className="flex justify-between text-[#2D6A4F]">
-                <span>Privilege Discount ({appliedCode})</span>
-                <span className="tabular-nums font-medium">
-                  - {formatINR(discountAmount)}
+              <div className="flex justify-between text-[#2D6A4F] font-medium">
+                <span>{getDiscountLineLabel(effectiveCode)}</span>
+                <span className="tabular-nums font-semibold">
+                  − {formatINR(discountAmount)}
                 </span>
               </div>
             )}
@@ -670,7 +757,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ buyNowItem }) => {
               </span>
             </div>
             <div className="flex justify-between pt-2.5 border-t border-[#B89A62]/30 text-base font-bold text-[#1E120B]">
-              <span>Final Order Amount</span>
+              <span>Final Payable Amount</span>
               <span className="tabular-nums">{formatINR(totalOrderValue)}</span>
             </div>
           </div>

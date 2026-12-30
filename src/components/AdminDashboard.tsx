@@ -745,6 +745,7 @@ export const AdminDashboard: React.FC = () => {
                       Prepaid Online Payment
                       {` · Shipping: ₹${order.shippingCharge ?? 100}`}
                       {order.discountCode ? ` · Code: ${order.discountCode}` : ''}
+                      {order.discountAmount > 0 ? ` (−${formatINR(order.discountAmount)})` : ''}
                     </p>
                     {order.transactionId && (
                       <p className="text-[11px] font-mono text-[#2D6A4F]">

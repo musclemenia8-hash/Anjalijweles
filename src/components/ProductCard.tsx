@@ -3,6 +3,11 @@ import { Eye, Heart, Play, ShoppingBag } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { toOptimizedImageUrl } from '../data/catalogue';
 import { formatINR } from '../data/storefrontConfig';
+import {
+  getNewYearOfferPricing,
+  NEW_YEAR_OFFER_CONFIG,
+} from '../utils/newYearOffer';
+import { useNewYearOfferActive } from '../utils/useNewYearOffer';
 import type { Product } from '../types';
 
 interface ProductCardProps {
@@ -21,8 +26,30 @@ const ProductCardBase: React.FC<ProductCardProps> = ({ product }) => {
 
   const wishlisted = isWishlisted(product.id);
   const approvedVideos = getApprovedVideosForProduct(product.id);
+  const offerActive = useNewYearOfferActive();
+  const offerPricing = getNewYearOfferPricing(product.sellingPrice);
+  const showOfferDiscount = offerActive && offerPricing.isOfferActive;
   const hasRealDiscount =
-    product.originalPrice > product.sellingPrice && product.discountPercent > 0;
+    !showOfferDiscount &&
+    product.originalPrice > product.sellingPrice &&
+    product.discountPercent > 0;
+  const displayPrice = showOfferDiscount
+    ? offerPricing.finalPrice
+    : product.sellingPrice;
+  const strikePrice = showOfferDiscount
+    ? offerPricing.originalPrice
+    : hasRealDiscount
+      ? product.originalPrice
+      : 0;
+  const badgePercent = showOfferDiscount
+    ? offerPricing.discountPercent
+    : hasRealDiscount
+      ? Math.round(
+          ((product.originalPrice - product.sellingPrice) /
+            product.originalPrice) *
+            100
+        )
+      : 0;
   const isOut = product.availability === 'out_of_stock';
   const optimizedImg = toOptimizedImageUrl(product.imageUrl);
 
@@ -50,14 +77,13 @@ const ProductCardBase: React.FC<ProductCardProps> = ({ product }) => {
           <span className="absolute top-3 left-3 px-2.5 py-1 bg-[#1E120B]/88 text-[#F7EEE0] text-[10px] font-semibold tracking-[0.16em] uppercase rounded-[4px]">
             Sold Out
           </span>
+        ) : showOfferDiscount ? (
+          <span className="absolute top-3 left-3 px-2.5 py-1 bg-[#2D6A4F] text-[#F7EEE0] text-[10px] font-bold tracking-[0.14em] uppercase rounded-[4px] tabular-nums shadow-sm">
+            {badgePercent}% OFF
+          </span>
         ) : hasRealDiscount ? (
           <span className="absolute top-3 left-3 px-2.5 py-1 bg-[#5E1928] text-[#F7EEE0] text-[10px] font-semibold tracking-[0.14em] uppercase rounded-[4px] tabular-nums">
-            {Math.round(
-              ((product.originalPrice - product.sellingPrice) /
-                product.originalPrice) *
-                100
-            )}
-            % Off
+            {badgePercent}% Off
           </span>
         ) : null}
 
@@ -119,14 +145,26 @@ const ProductCardBase: React.FC<ProductCardProps> = ({ product }) => {
           </button>
 
           {/* Price */}
-          <div className="flex items-baseline gap-2 pt-1 tabular-nums">
-            <span className="text-[16px] font-bold text-[#1E120B]">
-              {formatINR(product.sellingPrice)}
-            </span>
-            {hasRealDiscount && (
-              <span className="text-xs text-[#6B5444] line-through">
-                {formatINR(product.originalPrice)}
+          <div className="pt-1 space-y-0.5">
+            <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+              <span className="text-[17px] font-bold text-[#1E120B]">
+                {formatINR(displayPrice)}
               </span>
+              {strikePrice > displayPrice && (
+                <span className="text-xs text-[#6B5444] line-through">
+                  {formatINR(strikePrice)}
+                </span>
+              )}
+              {showOfferDiscount && (
+                <span className="text-[10px] font-bold uppercase tracking-[0.08em] px-1.5 py-0.5 rounded bg-[#2D6A4F]/12 text-[#2D6A4F]">
+                  {NEW_YEAR_OFFER_CONFIG.badgeLabel}
+                </span>
+              )}
+            </div>
+            {showOfferDiscount && (
+              <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#5E1928]">
+                {NEW_YEAR_OFFER_CONFIG.label}
+              </p>
             )}
           </div>
         </div>

@@ -17,6 +17,11 @@ import {
 import { useStore } from '../context/StoreContext';
 import { STANDARD_CARE_NOTE, toOptimizedImageUrl } from '../data/catalogue';
 import { buildWhatsAppUrl, formatINR } from '../data/storefrontConfig';
+import {
+  getNewYearOfferPricing,
+  NEW_YEAR_OFFER_CONFIG,
+} from '../utils/newYearOffer';
+import { useNewYearOfferActive } from '../utils/useNewYearOffer';
 import { ProductCard } from './ProductCard';
 
 import type { VideoDisplayAspectRatio } from '../types';
@@ -178,8 +183,30 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const activeMedia =
     galleryItems[selectedMediaIndex] || galleryItems[0];
   const wishlisted = isWishlisted(product.id);
+  const offerActive = useNewYearOfferActive();
+  const offerPricing = getNewYearOfferPricing(product.sellingPrice);
+  const showOfferDiscount = offerActive && offerPricing.isOfferActive;
   const hasRealDiscount =
-    product.originalPrice > product.sellingPrice && product.discountPercent > 0;
+    !showOfferDiscount &&
+    product.originalPrice > product.sellingPrice &&
+    product.discountPercent > 0;
+  const displayPrice = showOfferDiscount
+    ? offerPricing.finalPrice
+    : product.sellingPrice;
+  const strikePrice = showOfferDiscount
+    ? offerPricing.originalPrice
+    : hasRealDiscount
+      ? product.originalPrice
+      : 0;
+  const badgePercent = showOfferDiscount
+    ? offerPricing.discountPercent
+    : hasRealDiscount
+      ? Math.round(
+          ((product.originalPrice - product.sellingPrice) /
+            product.originalPrice) *
+            100
+        )
+      : 0;
   const isOut = product.availability === 'out_of_stock';
 
   const deepLink =
@@ -379,24 +406,40 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-baseline gap-3 pt-1 tabular-nums">
-              <span className="text-2xl sm:text-3xl font-extrabold text-[#1E120B]">
-                {formatINR(product.sellingPrice)}
-              </span>
-              {hasRealDiscount && (
-                <>
-                  <span className="text-base font-semibold text-[#5A3D31] line-through">
-                    {formatINR(product.originalPrice)}
+            <div className="pt-1 space-y-2">
+              {showOfferDiscount && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-[4px] bg-[#2D6A4F] text-[#F7EEE0] text-[10px] font-bold tracking-[0.16em] uppercase tabular-nums">
+                    {NEW_YEAR_OFFER_CONFIG.badgeLabel}
                   </span>
-                  <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#5E1928]">
-                    {Math.round(
-                      ((product.originalPrice - product.sellingPrice) /
-                        product.originalPrice) *
-                        100
-                    )}
-                    % OFF
+                  <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#5E1928]">
+                    {NEW_YEAR_OFFER_CONFIG.label}
                   </span>
-                </>
+                </div>
+              )}
+              <div className="flex flex-wrap items-baseline gap-3 tabular-nums">
+                <span className="text-2xl sm:text-3xl font-extrabold text-[#1E120B]">
+                  {formatINR(displayPrice)}
+                </span>
+                {strikePrice > displayPrice && (
+                  <>
+                    <span className="text-base font-semibold text-[#5A3D31] line-through">
+                      {formatINR(strikePrice)}
+                    </span>
+                    <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#2D6A4F]">
+                      {badgePercent}% OFF
+                    </span>
+                  </>
+                )}
+              </div>
+              {showOfferDiscount && (
+                <p className="text-xs font-semibold text-[#2D6A4F] tabular-nums">
+                  You save {formatINR(offerPricing.discountAmount)} · Code{' '}
+                  <strong className="tracking-[0.1em] uppercase">
+                    {NEW_YEAR_OFFER_CONFIG.couponCode}
+                  </strong>{' '}
+                  auto-applied (7 days only).
+                </p>
               )}
             </div>
             <p className="text-xs font-medium text-[#3D251C]">
@@ -457,10 +500,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <div className="p-3 rounded-lg bg-[#F3E9D9] border border-[#B89A62]/40 text-xs space-y-1">
               <div className="flex items-center justify-between font-semibold text-[#34291F] tabular-nums">
                 <span>Final Prepaid Amount (with ₹100 Shipping)</span>
-                <span>{formatINR(product.sellingPrice + 100)}</span>
+                <span>{formatINR(displayPrice + 100)}</span>
               </div>
               <p className="text-[#4A3326]">
-                Strictly PREPAID orders · Fixed ₹100 insured shipping applied once per order.
+                {showOfferDiscount
+                  ? `Includes automatic ${NEW_YEAR_OFFER_CONFIG.badgeLabel} (${NEW_YEAR_OFFER_CONFIG.couponCode}) · Strictly PREPAID · Fixed ₹100 shipping once per order.`
+                  : 'Strictly PREPAID orders · Fixed ₹100 insured shipping applied once per order.'}
               </p>
             </div>
           </div>
@@ -538,9 +583,21 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <div className="flex items-start gap-2">
               <Truck className="w-4 h-4 text-[#34291F] shrink-0 mt-0.5" />
               <p>
-                Dispatched from ANJALI JEWELS, Janakpuri, New Delhi. Use
-                privilege code <strong className="text-[#34291F]">AJ ROYAL</strong>{' '}
-                at checkout for 5% off.
+                {showOfferDiscount ? (
+                  <>
+                    Dispatched from ANJALI JEWELS, Janakpuri, New Delhi. New Year code{' '}
+                    <strong className="text-[#2D6A4F]">
+                      {NEW_YEAR_OFFER_CONFIG.couponCode}
+                    </strong>{' '}
+                    (flat 15% OFF) is automatically applied in your bag and checkout.
+                  </>
+                ) : (
+                  <>
+                    Dispatched from ANJALI JEWELS, Janakpuri, New Delhi. Use
+                    privilege code <strong className="text-[#34291F]">AJ ROYAL</strong>{' '}
+                    at checkout for 5% off.
+                  </>
+                )}
               </p>
             </div>
           </div>

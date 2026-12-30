@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { useNewYearOfferActive } from '../utils/useNewYearOffer';
 
 const BANNER_WEBP_SRCSET = [
   '/uploads/images/banners/new-year-15off-768.webp 768w',
@@ -15,6 +16,9 @@ const BANNER_FALLBACK_JPG = '/uploads/images/banners/new-year-15off-1200.jpg';
 
 export const NewYearSpecialBanner: React.FC = () => {
   const { navigateByDestination } = useStore();
+  const offerActive = useNewYearOfferActive();
+
+  if (!offerActive) return null;
 
   const handleShopNow = () => {
     navigateByDestination('all');

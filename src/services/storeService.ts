@@ -296,14 +296,15 @@ export async function createOrder(
       ...item,
       quantity: 1,
     }));
+    const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
     const shippingCharge = 100;
     const codCharge = 0;
-    const subtotal = Math.max(0, Number(order.subtotal) || 0);
+    const subtotal = Math.max(0, round2(Number(order.subtotal) || 0));
     const discountAmount = Math.max(
       0,
-      Math.min(subtotal, Number(order.discountAmount) || 0)
+      Math.min(subtotal, round2(Number(order.discountAmount) || 0))
     );
-    const totalAmount = subtotal - discountAmount + shippingCharge;
+    const totalAmount = round2(subtotal - discountAmount + shippingCharge);
     const codAdvancePaid = 0;
     const remainingCodAmount = 0;
     const paymentStatus: Order['paymentStatus'] = 'pending';

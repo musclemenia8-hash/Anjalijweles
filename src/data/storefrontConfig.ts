@@ -179,11 +179,15 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
 };
 
 export function formatINR(amount: number): string {
-  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  const safe = Number.isFinite(amount)
+    ? Math.round((amount + Number.EPSILON) * 100) / 100
+    : 0;
+  const hasDecimals = Math.abs(safe % 1) > 0.0001;
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    maximumFractionDigits: 0,
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
   }).format(safe);
 }
 
@@ -209,6 +213,9 @@ export interface PrepaidOrderMessageInput {
     name: string;
     quantity: number;
     sellingPrice: number;
+    originalPrice?: number;
+    discountedPrice?: number;
+    discountPercent?: number;
   }>;
   subtotal: number;
   discountCode?: string;
@@ -220,8 +227,16 @@ export interface PrepaidOrderMessageInput {
 export function buildPrepaidWhatsAppOrderMessage(
   order: PrepaidOrderMessageInput
 ): string {
-  const formatAmount = (val: number) =>
-    Math.round(Number.isFinite(val) ? val : 0).toLocaleString('en-IN');
+  const formatAmount = (val: number) => {
+    const rounded = Number.isFinite(val)
+      ? Math.round((val + Number.EPSILON) * 100) / 100
+      : 0;
+    const hasDecimals = Math.abs(rounded % 1) > 0.0001;
+    return rounded.toLocaleString('en-IN', {
+      minimumFractionDigits: hasDecimals ? 2 : 0,
+      maximumFractionDigits: hasDecimals ? 2 : 0,
+    });
+  };
 
   const addressParts = [
     order.houseFlat.trim(),
@@ -235,30 +250,42 @@ export function buildPrepaidWhatsAppOrderMessage(
     : addressParts.join(', ');
 
   const productBlocks = order.items
-    .map((item, idx) =>
-      [
+    .map((item, idx) => {
+      const orig = item.originalPrice ?? item.sellingPrice;
+      const disc = item.discountedPrice;
+      const priceLine =
+        typeof disc === 'number' && disc < orig
+          ? `Original Price: ₹${formatAmount(orig)} | New Year Price (${item.discountPercent ?? 15}% OFF): ₹${formatAmount(disc)}`
+          : `Price: ₹${formatAmount(orig)}`;
+      return [
         `Product ${idx + 1}: ${item.name}`,
         `Quantity: ${item.quantity}`,
-        `Price: ₹${formatAmount(item.sellingPrice)}`,
-      ].join('\n')
-    )
+        priceLine,
+      ].join('\n');
+    })
     .join('\n\n');
 
+  const isNewYear =
+    order.discountCode?.trim().toUpperCase() === 'NEWYEAR15' ||
+    order.discountCode?.trim().toUpperCase().startsWith('NEW YEAR');
+
   const paymentLines = [
-    `Product Subtotal: ₹${formatAmount(order.subtotal)}`,
+    `Original Subtotal: ₹${formatAmount(order.subtotal)}`,
   ];
 
   if (order.discountAmount && order.discountAmount > 0) {
     paymentLines.push(
-      `Privilege Discount${
-        order.discountCode ? ` (${order.discountCode})` : ''
-      }: -₹${formatAmount(order.discountAmount)}`
+      isNewYear
+        ? `New Year Discount (15% · ${order.discountCode || 'NEWYEAR15'}): -₹${formatAmount(order.discountAmount)}`
+        : `Privilege Discount${
+            order.discountCode ? ` (${order.discountCode})` : ''
+          }: -₹${formatAmount(order.discountAmount)}`
     );
   }
 
   paymentLines.push(
     `Shipping Charges: ₹${formatAmount(order.shippingCharge)}`,
-    `FINAL ORDER AMOUNT: ₹${formatAmount(order.totalAmount)}`,
+    `FINAL PAYABLE AMOUNT: ₹${formatAmount(order.totalAmount)}`,
     '',
     'Order Type: PREPAID'
   );

@@ -315,31 +315,51 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       </div>
 
                       <div className="space-y-2.5">
-                        {order.items.map((item) => (
-                          <div
-                            key={item.productId}
-                            className="flex items-center justify-between gap-3 text-sm"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <img
-                                src={item.imageUrl}
-                                alt={item.name}
-                                className="w-11 h-12 rounded object-cover shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <p className="font-serif text-base font-semibold text-[#34291F] truncate">
-                                  {item.name}
-                                </p>
-                                <p className="text-xs text-[#75685A] tabular-nums">
-                                  Qty {item.quantity} · {formatINR(item.sellingPrice)}
-                                </p>
+                        {order.items.map((item) => {
+                          const orig = item.originalPrice ?? item.sellingPrice;
+                          const disc = item.discountedPrice;
+                          const hasItemDisc = typeof disc === 'number' && disc < orig;
+                          return (
+                            <div
+                              key={item.productId}
+                              className="flex items-center justify-between gap-3 text-sm"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.name}
+                                  className="w-11 h-12 rounded object-cover shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-serif text-base font-semibold text-[#34291F] truncate">
+                                    {item.name}
+                                  </p>
+                                  <p className="text-xs text-[#75685A] tabular-nums">
+                                    Qty {item.quantity} ·{' '}
+                                    {hasItemDisc ? (
+                                      <>
+                                        <span className="line-through">{formatINR(orig)}</span>{' '}
+                                        <span className="text-[#2D6A4F] font-semibold">
+                                          {formatINR(disc)} ({item.discountPercent ?? 15}% OFF)
+                                        </span>
+                                      </>
+                                    ) : (
+                                      formatINR(orig)
+                                    )}
+                                  </p>
+                                </div>
                               </div>
+                              <span className="font-semibold tabular-nums">
+                                {formatINR((hasItemDisc ? disc : orig) * item.quantity)}
+                              </span>
                             </div>
-                            <span className="font-semibold tabular-nums">
-                              {formatINR(item.sellingPrice * item.quantity)}
-                            </span>
-                          </div>
-                        ))}
+                          );
+                        })}
+                        {order.discountAmount > 0 && (
+                          <p className="text-xs text-[#2D6A4F] font-medium pt-1 tabular-nums">
+                            Discount applied{order.discountCode ? ` (${order.discountCode})` : ''}: −{formatINR(order.discountAmount)}
+                          </p>
+                        )}
                       </div>
 
                       {order.cancellationRequested && (

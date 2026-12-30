@@ -16,6 +16,7 @@ import {
   buildWhatsAppUrl,
   formatINR,
 } from '../data/storefrontConfig';
+import { getDiscountLineLabel } from '../utils/newYearOffer';
 import type { Order } from '../types';
 
 interface OrderConfirmationPageProps {
@@ -171,46 +172,74 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
             Itemized Order Summary
           </h2>
           <div className="space-y-3">
-            {order.items.map((item) => (
-              <div
-                key={item.productId}
-                className="flex items-center justify-between gap-3 text-sm"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={toOptimizedImageUrl(item.imageUrl)}
-                    alt={item.name}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-12 h-14 rounded object-cover bg-[#F0E1D4] shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <p className="font-serif text-base font-semibold text-[#34291F] truncate">
-                      {item.name}
-                    </p>
-                    <p className="text-xs text-[#75685A] tabular-nums">
-                      {item.code} · Qty {item.quantity} ×{' '}
-                      {formatINR(item.sellingPrice)}
-                    </p>
+            {order.items.map((item) => {
+              const orig = item.originalPrice ?? item.sellingPrice;
+              const disc = item.discountedPrice;
+              const hasItemDisc = typeof disc === 'number' && disc < orig;
+              return (
+                <div
+                  key={item.productId}
+                  className="flex items-center justify-between gap-3 text-sm"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={toOptimizedImageUrl(item.imageUrl)}
+                      alt={item.name}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-12 h-14 rounded object-cover bg-[#F0E1D4] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-serif text-base font-semibold text-[#34291F] truncate">
+                        {item.name}
+                      </p>
+                      <p className="text-xs text-[#75685A] tabular-nums">
+                        {item.code} · Qty {item.quantity}
+                        {hasItemDisc ? (
+                          <>
+                            {' · '}
+                            <span className="line-through">{formatINR(orig)}</span>{' '}
+                            <span className="text-[#2D6A4F] font-semibold">
+                              {item.discountPercent ?? 15}% OFF
+                            </span>
+                          </>
+                        ) : (
+                          <> × {formatINR(orig)}</>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right tabular-nums shrink-0">
+                    {hasItemDisc ? (
+                      <>
+                        <p className="font-bold text-[#1E120B]">
+                          {formatINR(disc * item.quantity)}
+                        </p>
+                        <p className="text-[11px] text-[#75685A] line-through">
+                          {formatINR(orig * item.quantity)}
+                        </p>
+                      </>
+                    ) : (
+                      <span className="font-semibold text-[#34291F]">
+                        {formatINR(orig * item.quantity)}
+                      </span>
+                    )}
                   </div>
                 </div>
-                <span className="font-semibold text-[#34291F] tabular-nums">
-                  {formatINR(item.sellingPrice * item.quantity)}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="space-y-2 text-sm border-t border-[#B89A62]/30 pt-4">
             <div className="flex justify-between text-[#34291F]/80">
-              <span>Product Subtotal</span>
+              <span>{order.discountAmount > 0 ? 'Original Subtotal' : 'Product Subtotal'}</span>
               <span className="tabular-nums">{formatINR(order.subtotal)}</span>
             </div>
             {order.discountAmount > 0 && (
-              <div className="flex justify-between text-[#2D6A4F]">
-                <span>Privilege Discount ({order.discountCode})</span>
-                <span className="tabular-nums">
-                  - {formatINR(order.discountAmount)}
+              <div className="flex justify-between text-[#2D6A4F] font-medium">
+                <span>{getDiscountLineLabel(order.discountCode)}</span>
+                <span className="tabular-nums font-semibold">
+                  − {formatINR(order.discountAmount)}
                 </span>
               </div>
             )}

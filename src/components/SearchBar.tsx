@@ -10,6 +10,11 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { buildWhatsAppUrl, formatINR } from '../data/storefrontConfig';
+import {
+  getNewYearOfferPricing,
+  NEW_YEAR_OFFER_CONFIG,
+} from '../utils/newYearOffer';
+import { useNewYearOfferActive } from '../utils/useNewYearOffer';
 
 interface SearchBarProps {
   inputRef?: React.RefObject<HTMLInputElement | null>;
@@ -29,6 +34,7 @@ interface VisualSearchResult {
 
 export const SearchBar: React.FC<SearchBarProps> = ({ inputRef }) => {
   const { products, config, navigate } = useStore();
+  const offerActive = useNewYearOfferActive();
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
 
@@ -222,9 +228,28 @@ export const SearchBar: React.FC<SearchBarProps> = ({ inputRef }) => {
                     {product.category} · {product.code}
                   </p>
                 </div>
-                <span className="text-sm font-semibold text-[#34291F] tabular-nums shrink-0">
-                  {formatINR(product.sellingPrice)}
-                </span>
+                <div className="text-right tabular-nums shrink-0">
+                  {(() => {
+                    const pricing = getNewYearOfferPricing(product.sellingPrice);
+                    if (offerActive && pricing.isOfferActive) {
+                      return (
+                        <div className="flex flex-col items-end leading-tight">
+                          <span className="text-sm font-bold text-[#1E120B]">
+                            {formatINR(pricing.finalPrice)}
+                          </span>
+                          <span className="text-[11px] text-[#75685A] line-through">
+                            {formatINR(pricing.originalPrice)}
+                          </span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <span className="text-sm font-semibold text-[#34291F]">
+                        {formatINR(product.sellingPrice)}
+                      </span>
+                    );
+                  })()}
+                </div>
               </button>
             ))}
             <button
@@ -428,9 +453,29 @@ export const SearchBar: React.FC<SearchBarProps> = ({ inputRef }) => {
                           <p className="font-serif text-lg font-semibold text-[#34291F] leading-tight truncate">
                             {product.name}
                           </p>
-                          <p className="text-xs font-semibold text-[#34291F] tabular-nums">
-                            {formatINR(product.sellingPrice)}
-                          </p>
+                          {(() => {
+                            const pricing = getNewYearOfferPricing(product.sellingPrice);
+                            if (offerActive && pricing.isOfferActive) {
+                              return (
+                                <p className="text-xs font-semibold text-[#34291F] tabular-nums flex items-baseline gap-1.5 flex-wrap">
+                                  <span className="font-bold text-[#1E120B]">
+                                    {formatINR(pricing.finalPrice)}
+                                  </span>
+                                  <span className="text-[11px] font-normal text-[#34291F]/65 line-through">
+                                    {formatINR(pricing.originalPrice)}
+                                  </span>
+                                  <span className="text-[10px] font-bold uppercase text-[#2D6A4F]">
+                                    {NEW_YEAR_OFFER_CONFIG.badgeLabel}
+                                  </span>
+                                </p>
+                              );
+                            }
+                            return (
+                              <p className="text-xs font-semibold text-[#34291F] tabular-nums">
+                                {formatINR(product.sellingPrice)}
+                              </p>
+                            );
+                          })()}
                           <p className="text-[11px] text-[#34291F]/80 line-clamp-2 leading-snug">
                             {match.reason}
                           </p>

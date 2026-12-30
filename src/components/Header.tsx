@@ -16,6 +16,8 @@ import {
 import { useStore } from '../context/StoreContext';
 import { BRAND_LOGO_URL, CATEGORY_ORDER } from '../data/catalogue';
 import { buildWhatsAppUrl } from '../data/storefrontConfig';
+import { NEW_YEAR_OFFER_CONFIG } from '../utils/newYearOffer';
+import { useNewYearOfferActive } from '../utils/useNewYearOffer';
 
 interface HeaderProps {
   onFocusSearch: () => void;
@@ -69,8 +71,12 @@ export const Header: React.FC<HeaderProps> = ({ onFocusSearch }) => {
     };
   }, [drawerOpen]);
 
-  const announcementPhrase =
+  const offerActive = useNewYearOfferActive();
+  const baseAnnouncement =
     config.announcementText || 'PREPAID ORDERS ONLY · INSURED PAN-INDIA SHIPPING ₹100 FLAT';
+  const announcementPhrase = offerActive
+    ? `NEW YEAR SPECIAL – CELEBRATE THE NEW YEAR WITH FLAT 15% OFF · USE CODE: ${NEW_YEAR_OFFER_CONFIG.couponCode} · LIMITED PERIOD OFFER – 7 DAYS ONLY`
+    : baseAnnouncement;
 
   return (
     <>

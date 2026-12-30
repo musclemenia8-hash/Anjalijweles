@@ -43,6 +43,11 @@ export interface CartItem {
   imageUrl: string;
   sellingPrice: number;
   quantity: number;
+  // Populated on verified order records for full discount auditability
+  originalPrice?: number;
+  discountPercent?: number;
+  discountAmount?: number;
+  discountedPrice?: number;
 }
 
 export interface Order {

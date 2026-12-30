@@ -1,24 +1,28 @@
 /**
- * Configurable Limited-Time New Year Special Offer (Flat 15% OFF)
+ * Configurable New Year Special Offer Engine (Flat 15% OFF — Coupon: NEWYEAR15)
  *
  * Single source of truth shared between the storefront UI and Express server.ts.
  * Original saved product prices in catalogue.ts / Firestore are NEVER mutated —
- * all discounts are computed dynamically while within [startAt, endAt].
+ * discounts are computed dynamically with 2-decimal precision strictly while
+ * the campaign is active within [startAt, endAt].
  *
- * Once endAt passes (or enabled is set to false), every product, cart, checkout,
- * and server quote automatically restores to its original saved price.
+ * Once endAt passes (January 6, 2027 at 11:59:59 PM IST), the offer and
+ * NEWYEAR15 coupon automatically deactivate and every product, cart, checkout,
+ * and server quote reverts to original saved prices.
  */
 
 export const NEW_YEAR_OFFER_CONFIG = {
   enabled: true,
-  label: 'NEW YEAR SPECIAL OFFER',
-  shortLabel: 'New Year Special Offer',
+  label: 'NEW YEAR OFFER',
+  bannerTitle: 'NEW YEAR SPECIAL – CELEBRATE THE NEW YEAR WITH FLAT 15% OFF',
+  shortLabel: 'New Year Discount',
   badgeLabel: '15% OFF',
-  codeLabel: 'NEW YEAR 15%',
+  couponCode: 'NEWYEAR15',
   discountPercent: 15,
-  // Configurable ISO timestamps (IST +05:30). Update these to adjust the live window.
-  startAt: '2026-12-28T00:00:00+05:30',
-  endAt: '2027-01-05T23:59:59+05:30',
+  // Active immediately for preview/verification and runs through Jan 6, 2027 11:59:59 PM IST.
+  // Change startAt to '2026-12-31T00:00:00+05:30' if you want a strict Dec 31 midnight start.
+  startAt: '2026-12-30T00:00:00+05:30',
+  endAt: '2027-01-06T23:59:59+05:30',
 } as const;
 
 export interface DiscountedProductPricing {
@@ -27,6 +31,7 @@ export interface DiscountedProductPricing {
   finalPrice: number;
   discountAmount: number;
   discountPercent: number;
+  couponCode?: string;
 }
 
 export interface OrderOfferTotals {
@@ -38,10 +43,37 @@ export interface OrderOfferTotals {
   discountCode?: string;
 }
 
-function toTimestamp(input: Date | number | undefined): number {
-  if (input instanceof Date) return input.getTime();
-  if (typeof input === 'number' && Number.isFinite(input)) return input;
-  return Date.now();
+/**
+ * Reliable currency rounding to two decimal places (paise precision).
+ */
+export function roundMoney(value: number): number {
+  const safe = Number(value);
+  if (!Number.isFinite(safe)) return 0;
+  return Math.round((safe + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Optional server clock offset (serverTimeMs - clientTimeMs) so browser UI
+ * aligns with authoritative server time without relying solely on device clock.
+ */
+let serverClockOffsetMs = 0;
+
+export function syncServerClock(serverTimeIsoOrMs: string | number): void {
+  const serverMs =
+    typeof serverTimeIsoOrMs === 'number'
+      ? serverTimeIsoOrMs
+      : Date.parse(serverTimeIsoOrMs);
+  if (Number.isFinite(serverMs)) {
+    serverClockOffsetMs = serverMs - Date.now();
+  }
+}
+
+export function getAuthoritativeNowMs(overrideNow?: Date | number): number {
+  if (overrideNow instanceof Date) return overrideNow.getTime();
+  if (typeof overrideNow === 'number' && Number.isFinite(overrideNow)) {
+    return overrideNow;
+  }
+  return Date.now() + serverClockOffsetMs;
 }
 
 function getOfferWindowMs(): { startMs: number; endMs: number } {
@@ -52,8 +84,7 @@ function getOfferWindowMs(): { startMs: number; endMs: number } {
 }
 
 /**
- * Returns true strictly when the offer is enabled and the current time falls
- * within the configured [startAt, endAt] window.
+ * Returns true strictly when enabled and current time is within [startAt, endAt].
  */
 export function isNewYearOfferActive(now?: Date | number): boolean {
   if (!NEW_YEAR_OFFER_CONFIG.enabled) return false;
@@ -61,13 +92,13 @@ export function isNewYearOfferActive(now?: Date | number): boolean {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
     return false;
   }
-  const currentMs = toTimestamp(now);
+  const currentMs = getAuthoritativeNowMs(now);
   return currentMs >= startMs && currentMs <= endMs;
 }
 
 /**
- * Computes the next transition timestamp (startMs before start, endMs + 1 while active)
- * so an open browser tab can automatically update without a manual refresh.
+ * Computes delay until the next start/end boundary (if within 24 hours) so
+ * open browser tabs automatically revert prices on expiry without refreshing.
  */
 export function getNextOfferTransitionDelayMs(now?: Date | number): number | null {
   if (!NEW_YEAR_OFFER_CONFIG.enabled) return null;
@@ -75,8 +106,8 @@ export function getNextOfferTransitionDelayMs(now?: Date | number): number | nul
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
     return null;
   }
-  const currentMs = toTimestamp(now);
-  const MAX_SAFE_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 hours
+  const currentMs = getAuthoritativeNowMs(now);
+  const MAX_SAFE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
   if (currentMs < startMs) {
     const diff = startMs - currentMs + 50;
     return diff <= MAX_SAFE_TIMEOUT_MS ? diff : null;
@@ -89,14 +120,15 @@ export function getNextOfferTransitionDelayMs(now?: Date | number): number | nul
 }
 
 /**
- * Calculates per-product discounted pricing strictly from the original saved price:
- *   Final Price = Original Price − round(Original Price × 15 / 100)
+ * Calculates per-product discounted price from original saved selling price:
+ *   discountedPrice = roundMoney(originalPrice × 0.85)
+ *   discountAmount  = roundMoney(originalPrice − discountedPrice)
  */
 export function getNewYearOfferPricing(
   originalPrice: number,
   now?: Date | number
 ): DiscountedProductPricing {
-  const safeOriginal = Math.max(0, Math.round(Number(originalPrice) || 0));
+  const safeOriginal = Math.max(0, roundMoney(Number(originalPrice) || 0));
   const active = isNewYearOfferActive(now);
   if (!active || safeOriginal === 0) {
     return {
@@ -107,24 +139,23 @@ export function getNewYearOfferPricing(
       discountPercent: 0,
     };
   }
-  const discountAmount = Math.round(
-    (safeOriginal * NEW_YEAR_OFFER_CONFIG.discountPercent) / 100
-  );
-  const finalPrice = Math.max(0, safeOriginal - discountAmount);
+  const multiplier = (100 - NEW_YEAR_OFFER_CONFIG.discountPercent) / 100; // 0.85
+  const finalPrice = Math.max(0, roundMoney(safeOriginal * multiplier));
+  const discountAmount = Math.max(0, roundMoney(safeOriginal - finalPrice));
   return {
     isOfferActive: true,
     originalPrice: safeOriginal,
     finalPrice,
     discountAmount,
     discountPercent: NEW_YEAR_OFFER_CONFIG.discountPercent,
+    couponCode: NEW_YEAR_OFFER_CONFIG.couponCode,
   };
 }
 
 /**
  * Calculates cart/order totals by summing per-item discounts so that:
- *   sum(displayed item finalPrices) === originalSubtotal - discountAmount
- * This guarantees exact rupee consistency across Product, Cart, Checkout,
- * Order Confirmation, WhatsApp summary, and server /api/payments/quote.
+ *   sum(displayed item discounted prices) === originalSubtotal - discountAmount
+ * to exact two-decimal paisa precision across every page and server quote.
  */
 export function calculateOrderOfferTotals(
   items: ReadonlyArray<{ sellingPrice: number; quantity?: number }>,
@@ -136,14 +167,12 @@ export function calculateOrderOfferTotals(
 
   for (const item of items) {
     const qty = Math.max(0, Math.round(Number(item.quantity ?? 1) || 0));
-    const unitOriginal = Math.max(0, Math.round(Number(item.sellingPrice) || 0));
-    originalSubtotal += unitOriginal * qty;
+    const unitOriginal = Math.max(0, roundMoney(Number(item.sellingPrice) || 0));
+    originalSubtotal = roundMoney(originalSubtotal + unitOriginal * qty);
 
     if (active && unitOriginal > 0 && qty > 0) {
-      const unitDiscount = Math.round(
-        (unitOriginal * NEW_YEAR_OFFER_CONFIG.discountPercent) / 100
-      );
-      discountAmount += unitDiscount * qty;
+      const unitPricing = getNewYearOfferPricing(unitOriginal, now);
+      discountAmount = roundMoney(discountAmount + unitPricing.discountAmount * qty);
     }
   }
 
@@ -152,27 +181,24 @@ export function calculateOrderOfferTotals(
     isOfferActive: active && clampedDiscount > 0,
     originalSubtotal,
     discountAmount: clampedDiscount,
-    discountedSubtotal: originalSubtotal - clampedDiscount,
+    discountedSubtotal: roundMoney(originalSubtotal - clampedDiscount),
     discountPercent: active ? NEW_YEAR_OFFER_CONFIG.discountPercent : 0,
     discountCode:
       active && clampedDiscount > 0
-        ? NEW_YEAR_OFFER_CONFIG.codeLabel
+        ? NEW_YEAR_OFFER_CONFIG.couponCode
         : undefined,
   };
 }
 
-/**
- * Identifies whether an order's saved discountCode belongs to the automatic
- * New Year Special Offer so confirmation pages and WhatsApp messages label it clearly.
- */
 export function isNewYearDiscountCode(code?: string | null): boolean {
   if (!code) return false;
-  return code.trim().toUpperCase().startsWith('NEW YEAR');
+  const upper = code.trim().toUpperCase();
+  return upper === NEW_YEAR_OFFER_CONFIG.couponCode || upper.startsWith('NEW YEAR');
 }
 
 export function getDiscountLineLabel(code?: string | null): string {
   if (isNewYearDiscountCode(code)) {
-    return `${NEW_YEAR_OFFER_CONFIG.shortLabel} (${NEW_YEAR_OFFER_CONFIG.badgeLabel})`;
+    return `${NEW_YEAR_OFFER_CONFIG.shortLabel} (${NEW_YEAR_OFFER_CONFIG.discountPercent}% · ${NEW_YEAR_OFFER_CONFIG.couponCode})`;
   }
   return code ? `Privilege Discount (${code})` : 'Privilege Discount';
 }

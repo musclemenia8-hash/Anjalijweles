@@ -10,6 +10,13 @@ import {
 import { useStore } from '../context/StoreContext';
 import { toOptimizedImageUrl } from '../data/catalogue';
 import { formatINR } from '../data/storefrontConfig';
+import {
+  calculateOrderOfferTotals,
+  getNewYearOfferPricing,
+  NEW_YEAR_OFFER_CONFIG,
+  roundMoney,
+} from '../utils/newYearOffer';
+import { useNewYearOfferActive } from '../utils/useNewYearOffer';
 
 const FIXED_SHIPPING_CHARGE = 100;
 
@@ -21,8 +28,14 @@ export const CartPage: React.FC = () => {
     navigate,
   } = useStore();
 
+  const offerActive = useNewYearOfferActive();
+  const offerTotals = calculateOrderOfferTotals(cart);
+  const originalSubtotal = offerActive ? offerTotals.originalSubtotal : cartSubtotal;
+  const discountAmount = offerActive ? offerTotals.discountAmount : 0;
   const shippingCharge = cart.length > 0 ? FIXED_SHIPPING_CHARGE : 0;
-  const totalOrderValue = cartSubtotal + shippingCharge;
+  const totalOrderValue = roundMoney(
+    originalSubtotal - discountAmount + shippingCharge
+  );
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
@@ -140,10 +153,32 @@ export const CartPage: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="text-right">
-                      <p className="text-base font-semibold text-[#34291F] tabular-nums">
-                        {formatINR(item.sellingPrice)}
-                      </p>
+                    <div className="text-right tabular-nums">
+                      {(() => {
+                        const pricing = getNewYearOfferPricing(item.sellingPrice);
+                        if (offerActive && pricing.isOfferActive) {
+                          return (
+                            <div className="space-y-0.5">
+                              <div className="flex items-baseline justify-end gap-2">
+                                <span className="text-xs text-[#75685A] line-through">
+                                  {formatINR(pricing.originalPrice)}
+                                </span>
+                                <span className="text-base font-bold text-[#1E120B]">
+                                  {formatINR(pricing.finalPrice)}
+                                </span>
+                              </div>
+                              <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#2D6A4F]">
+                                {NEW_YEAR_OFFER_CONFIG.badgeLabel} · −{formatINR(pricing.discountAmount)}
+                              </p>
+                            </div>
+                          );
+                        }
+                        return (
+                          <p className="text-base font-semibold text-[#34291F]">
+                            {formatINR(item.sellingPrice)}
+                          </p>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -174,11 +209,24 @@ export const CartPage: React.FC = () => {
             {/* Pricing Breakdown */}
             <div className="space-y-2.5 text-sm border-y border-[#B89A62]/30 py-4">
               <div className="flex items-center justify-between text-[#34291F]/85">
-                <span>Product Subtotal ({cart.length} {cart.length === 1 ? 'piece' : 'pieces'})</span>
+                <span>
+                  {offerActive ? 'Original Subtotal' : 'Product Subtotal'} ({cart.length}{' '}
+                  {cart.length === 1 ? 'piece' : 'pieces'})
+                </span>
                 <span className="font-medium tabular-nums">
-                  {formatINR(cartSubtotal)}
+                  {formatINR(originalSubtotal)}
                 </span>
               </div>
+              {offerActive && discountAmount > 0 && (
+                <div className="flex items-center justify-between text-[#2D6A4F] font-medium">
+                  <span>
+                    New Year Discount (15% · {NEW_YEAR_OFFER_CONFIG.couponCode})
+                  </span>
+                  <span className="tabular-nums font-semibold">
+                    − {formatINR(discountAmount)}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-[#34291F]/85">
                 <span>Shipping Charges (Fixed once per order)</span>
                 <span className="font-semibold text-[#34291F] tabular-nums">
@@ -186,14 +234,25 @@ export const CartPage: React.FC = () => {
                 </span>
               </div>
               <div className="flex items-center justify-between pt-2.5 border-t border-[#B89A62]/25 text-base font-bold text-[#1E120B]">
-                <span>Final Order Amount</span>
+                <span>Final Payable Amount</span>
                 <span className="tabular-nums">{formatINR(totalOrderValue)}</span>
               </div>
             </div>
 
-            <p className="text-xs text-[#75685A] leading-relaxed">
-              Apply boutique privilege code <strong className="text-[#34291F]">AJ ROYAL</strong> on the checkout page for a 5% courtesy saving on your product subtotal.
-            </p>
+            {offerActive ? (
+              <div className="p-3 rounded-lg bg-[#2D6A4F]/10 border border-[#2D6A4F]/30 text-xs text-[#1E3A2F] leading-relaxed">
+                Coupon code{' '}
+                <strong className="tracking-[0.08em] uppercase">
+                  {NEW_YEAR_OFFER_CONFIG.couponCode}
+                </strong>{' '}
+                (Flat 15% OFF) is automatically applied — no manual entry needed.
+                Limited period offer valid through January 6, 2027.
+              </div>
+            ) : (
+              <p className="text-xs text-[#75685A] leading-relaxed">
+                Apply boutique privilege code <strong className="text-[#34291F]">AJ ROYAL</strong> on the checkout page for a 5% courtesy saving on your product subtotal.
+              </p>
+            )}
 
             <div className="space-y-2.5">
               <button
